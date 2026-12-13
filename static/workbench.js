@@ -9,6 +9,7 @@ const icons = {
     resources: '<path d="M4 6.5h16v13H4zM3 4h18v3H3zM9 11h6"/>',
     inbox: '<path d="M3 13 6.5 5h11l3.5 8v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 13h5l2 2h4l2-2h5"/>',
     chevron: '<path d="m9 6 6 6-6 6"/>',
+    message: '<path d="M6 5h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-5 3V7a2 2 0 0 1 2-2Z"/><path d="M8 9h8m-8 4h5"/>',
     arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
     back: '<path d="M20 12H5m6-6-6 6 6 6"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
@@ -131,6 +132,7 @@ function renderShell() {
     const navigation = key => `<a href="${routeLink(key)}" ${page === key ? 'aria-current="page"' : ""}>${icon({chat: "sparkle", overview: "home"}[key] || key)}<span>${navLabels[key]}</span>${key === "inbox" && pending + unread > 0 ? `<span class="nav-count" aria-label="${pending + unread} 条待处理">${pending + unread}</span>` : ""}</a>`;
     const history = page === "chat" && app.data ? `<section class="chat-sidebar"><header><h2>历史记录</h2>${button("新建对话", "new-chat", "secondary", "plus", chat.creating ? "disabled" : "")}</header><nav id="chat-history" aria-label="历史记录"></nav></section>` : "";
     sidebar.innerHTML = `<a class="brand" href="#chat"><span class="brand-mark">${icon("brand")}</span><strong class="brand-name">硬件销售工作台</strong></a><nav class="nav">${navigation("chat")}<div class="nav-label">业务工作台</div>${navigation("overview")}${Object.keys(workflows).map(navigation).join("")}${navigation("inbox")}${navigation("resources")}</nav>${history}<div class="sidebar-footer"><span>本地演示 · 合成数据</span></div>`;
+    sidebar.classList.toggle("sidebar-chat", page === "chat");
     if (history) renderChatHistory();
     const selected = selectedMember();
     topbar.innerHTML = `<div class="crumb">${icon("home")}<span class="crumb-root">工作台</span><span class="crumb-separator">/</span><strong>${navLabels[page]}</strong></div><label class="identity"><span class="avatar" aria-hidden="true">${safe((selected?.name || roleName(app.data?.role)).slice(0, 1))}</span><span class="sr-only">切换演示身份</span><select id="identity"${app.data ? "" : " disabled"}>${(app.data?.members || []).map(member => `<option value="${safe(member.id)}" data-role="${safe(member.role)}" ${selected?.id === member.id ? "selected" : ""}>${safe(`${member.name} · ${roleName(member.role)}${member.project ? ` · ${projectName(member.project)}` : ""}`)}</option>`).join("")}</select></label>`;
@@ -143,7 +145,7 @@ function selectedMember() {
 
 const assistantSessions = new Map();
 const assistantPrompts = {
-    chat: [["通算与推理", "东区政企项目需要通算服务器 4 台、AI 推理服务器 2 台，预算 50 万元，24 天内交付。请生成配置方案。", "quote"], ["查看待办", "我有哪些待处理事项？请给我可打开的入口。", "inbox"], ["查找政策", "在哪里查看当前生效的销售政策？", "policy"]],
+    chat: [["生成配置方案", "东区政企项目需要通算服务器 4 台、AI 推理服务器 2 台，预算 50 万元，24 天内交付。请生成配置方案。", "quote", "按预算、数量与交期选型"], ["查看工作待办", "我有哪些待处理事项？请给我可打开的入口。", "inbox", "查找需要处理的事项"], ["查找适用政策", "在哪里查看当前生效的销售政策？", "policy", "定位政策中心与适用版本"]],
     quote: [["梳理报价", "请梳理当前报价的进度、限制和下一步。", "quote"]],
     tender: [["梳理投标进度", "请梳理当前投标事项及下一步。", "tender"]],
     policy: [["查询有效政策", "请帮我查找当前适用的有效政策及其版本。", "policy"]],
@@ -187,7 +189,7 @@ function renderChatHistory() {
     if (!history) return;
     history.innerHTML = chat.error
         ? `<p role="alert">${safe(chat.error)}</p>${button("重试", "reload")}`
-        : chat.list.map(item => `<a href="${routeLink("chat", item.id)}" ${String(item.id) === app.route.chatId ? 'aria-current="page"' : ""}><span>${safe(item.title || "新建对话")}</span><small>${timestamp(item.updated_at)}</small></a>`).join("")
+        : chat.list.map(item => `<a href="${routeLink("chat", item.id)}" ${String(item.id) === app.route.chatId ? 'aria-current="page"' : ""}>${icon("message")}<span class="history-entry"><span>${safe(item.title || "新建对话")}</span><small>${timestamp(item.updated_at)}</small></span></a>`).join("")
             || '<p class="muted">暂无对话</p>';
 }
 
@@ -230,17 +232,22 @@ function renderAssistant(target, context, drawer, conversation, inline = false) 
     const assistantTitle = inline ? "policy-assistant-title" : "assistant-title";
     const messageId = inline ? "policy-assistant-message" : "assistant-message";
     const current = [navLabels[context.page], context.case_id ? app.detail?.title || `事项 ${context.case_id}` : "", context.project ? projectName(context.project) : ""].filter(Boolean).join(" · ");
+    const heading = `<header class="assistant-heading"><span class="assistant-mark">${icon("sparkle")}</span><div><${headingTag} id="${assistantTitle}">${label}</${headingTag}>
+        <p>${inline ? "查询适用条款并打开引用的正式文件或邮件。" : drawer ? `当前页面　${safe(current)}` : "从客户需求出发，生成设备清单、报价与预计交期。"}</p></div>${drawer ? button(icon("close"), "close-assistant", "assistant-close", "", 'aria-label="关闭 AI 助手"') : ""}</header>`;
+    const messages = `<div ${inline ? "" : 'id="assistant-thread"'} class="assistant-thread" role="log" aria-label="对话记录" aria-live="polite"></div>`;
+    const prompts = `<div class="assistant-prompts">${assistantPrompts[context.page].map(([title, prompt, glyph, detail]) => local
+        ? button(safe(title), "assistant-prompt", "secondary", glyph, `data-prompt="${safe(prompt)}"`)
+        : `<button type="button" class="prompt-card" data-action="assistant-prompt" data-prompt="${safe(prompt)}">${iconBox(glyph)}<span><strong>${safe(title)}</strong><small>${safe(detail)}</small></span>${icon("chevron")}</button>`).join("")}</div>`;
+    const send = `<button type="submit" class="button primary">${icon("arrow")}发送</button>`;
     target.innerHTML = `<section class="assistant ${inline ? "assistant-inline" : drawer ? "assistant-drawer" : "assistant-home"}">
-        <header class="assistant-heading"><span class="assistant-mark">${icon("sparkle")}</span><div><${headingTag} id="${assistantTitle}">${label}</${headingTag}>
-        <p>${inline ? "查询适用条款并打开引用的正式文件或邮件。" : drawer ? `当前页面　${safe(current)}` : "描述客户需求，生成包含设备、价格和交付周期的配置方案。"} </p></div>${drawer ? button(icon("close"), "close-assistant", "assistant-close", "", 'aria-label="关闭 AI 助手"') : ""}</header>
-        <div ${inline ? "" : 'id="assistant-thread"'} class="assistant-thread" role="log" aria-label="对话记录" aria-live="polite"></div>
-        <div class="assistant-prompts" ${state.messages.length ? "hidden" : ""}>${assistantPrompts[context.page].map(([title, prompt, glyph]) => button(safe(title), "assistant-prompt", "secondary", glyph, `data-prompt="${safe(prompt)}"`)).join("")}</div>
-        <form id="${inline ? "policy-assistant-form" : "assistant-form"}" class="assistant-form"><label for="${messageId}" class="sr-only">向 AI 助手提问</label><div class="assistant-input"><textarea id="${messageId}" rows="2" maxlength="1000" placeholder="输入你的问题…" required>${safe(state.draft)}</textarea><button type="submit" class="button primary">${icon("arrow")}发送</button></div>
-        <div class="assistant-selection"><label>AI 后端 <select name="provider"><option value="codex">Codex</option><option value="workbuddy">WorkBuddy</option></select></label><p class="assistant-note" aria-live="polite"></p></div></form>
+        ${local ? heading + messages + prompts : `<div class="chat-content"><div class="chat-welcome">${heading}${prompts}</div>${messages}</div>`}
+        <form id="${inline ? "policy-assistant-form" : "assistant-form"}" class="assistant-form"><label for="${messageId}" class="sr-only">向 AI 助手提问</label><div class="assistant-input"><textarea id="${messageId}" rows="2" maxlength="1000" placeholder="${local ? "输入你的问题…" : "描述客户需求，或输入你想了解的问题…"}" required>${safe(state.draft)}</textarea>${local ? send : ""}</div>
+        <div class="assistant-selection"><label><span>AI 后端</span><select name="provider"><option value="codex">Codex</option><option value="workbuddy">WorkBuddy</option></select></label><p class="assistant-note" aria-live="polite"></p>${local ? "" : send}</div></form>
     </section>`;
     const form = target.querySelector(".assistant-form");
     const input = form.querySelector("textarea");
     const thread = target.querySelector(".assistant-thread");
+    const scrollRegion = local ? thread : target.querySelector(".chat-content");
     const providerSelect = form.elements.provider;
     providerSelect.value = app.assistantProvider;
     const submitButton = form.querySelector("button");
@@ -251,15 +258,17 @@ function renderAssistant(target, context, drawer, conversation, inline = false) 
         submitButton.setAttribute("aria-label", `发送给 ${providerName}`);
         providerNote.textContent = providerSelect.value === "codex" ? "使用本机 Codex CLI 的登录额度。"
             : app.data?.workbuddy?.status === "ready" ? "由已连接的 WorkBuddy PC 本地助理处理。" : "请按 README 配置 WorkBuddy 授权。";
-        target.querySelector(".assistant-prompts").hidden = state.messages.length > 0;
+        const hasActivity = state.messages.length > 0 || Boolean(state.error);
+        target.querySelector(".assistant-prompts").hidden = hasActivity;
+        if (!local) target.querySelector(".chat-welcome").hidden = hasActivity;
         thread.innerHTML = state.messages.map(({role, content, links, solution, engine}) => {
             const actions = assistantLinks(links).filter(item => item.href !== solution?.href);
             if (pathId(solution?.id)) actions.unshift({title: "查看配置方案", href: `#quote/draft/${solution.id}`});
-            return `<article class="assistant-turn ${role === "user" ? "user" : "assistant"}"><h3>${role === "user" ? "你" : assistantProviders[engine] || "AI 助手"}</h3><p>${safe(content)}</p>${actions.length ? `<div class="assistant-links">${actions.map(item => link(safe(item.title), item.href, "secondary", "arrow")).join("")}</div>` : ""}</article>`;
+            return `<article class="assistant-turn ${role === "user" ? "user" : "assistant"}">${!local && role === "assistant" ? `<span class="turn-mark">${icon("sparkle")}</span>` : ""}<div class="turn-content"><h3>${role === "user" ? "你" : assistantProviders[engine] || "AI 助手"}</h3><p>${safe(content)}</p>${actions.length ? `<div class="assistant-links">${actions.map(item => link(safe(item.title), item.href, "secondary", "arrow")).join("")}</div>` : ""}</div></article>`;
         }).join("")
-            + (state.pending ? `<p class="assistant-status" role="status">${assistantProviders[state.pendingProvider] || providerName} 正在处理…</p>` : "")
+            + (state.pending ? `<p class="assistant-status typing" role="status"><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>${assistantProviders[state.pendingProvider] || providerName} 正在处理…</p>` : "")
             + (state.error ? `<div class="assistant-status" role="alert"><p>${safe(state.error)}</p><p>可重新发送，或通过${drawer ? "业务导航" : "侧边导航"}打开业务页面。</p></div>` : "");
-        if (thread.textContent) thread.scrollTop = thread.scrollHeight;
+        if (thread.textContent) scrollRegion.scrollTop = scrollRegion.scrollHeight;
     };
     state.update = update;
     providerSelect.addEventListener("change", () => {
