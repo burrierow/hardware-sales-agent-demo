@@ -22,6 +22,7 @@ import assistant_api
 import codex_runtime
 import policy_sources
 import solution_engine
+import workbuddy_runtime
 from agents import quote_preview, validate
 from conversation_store import ConversationStore
 from domain import DemoError, Store
@@ -138,7 +139,7 @@ def create_app(data_dir=None, *, codex_enabled=None):
             "projects": PROJECTS, "roles": ROLES, "role": member["role"], "member": member,
             "members": list(_MEMBER_INDEX.values()), "member_id": member["id"],
             "categories": CATEGORIES, "segments": SEGMENTS, "audiences": AUDIENCES,
-            "samples": samples, "codex": codex,
+            "samples": samples, "codex": codex, "workbuddy": {"status": workbuddy_runtime.status()},
         })
 
     @app.post("/api/session")

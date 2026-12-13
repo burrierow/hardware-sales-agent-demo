@@ -2,6 +2,7 @@
 
 import codex_runtime
 import solution_engine
+import workbuddy_runtime
 from agents import QUOTE_APPROVAL_RULE, QUOTE_APPROVAL_SOURCE
 from domain import DemoError
 import policy_sources
@@ -27,12 +28,23 @@ FAILURES = {
     "invalid_input": "对话内容过长，请缩短后再试。",
     "failed": "Codex 未返回可用回答，请稍后再试。",
 }
+WORKBUDDY_FAILURES = {
+    "auth_required": "请配置有效的 WorkBuddy 开放平台访问令牌，并确认已授予本地助理读写权限。",
+    "offline": "WorkBuddy 本地助理离线。请打开 PC 客户端，登录并连接本地助理。",
+    "unavailable": "暂时无法连接 WorkBuddy 开放平台。",
+    "busy": "WorkBuddy 正在处理上一条请求，请稍后再试。",
+    "timeout": "等待 WorkBuddy 本地助理回复超时。可在 WorkBuddy 客户端查看该请求。",
+    "invalid_input": FAILURES["invalid_input"],
+    "failed": "WorkBuddy 未返回可用结果，请在客户端检查助理状态后重试。",
+}
+PROVIDERS = {"codex": codex_runtime, "workbuddy": workbuddy_runtime}
 
 
-def _failure(state):
-    if state not in FAILURES:
+def _failure(state, provider):
+    failures = WORKBUDDY_FAILURES if provider == "workbuddy" else FAILURES
+    if state not in failures:
         state = "failed"
-    return {"text": FAILURES[state], "links": [], "engine": "none", "status": state}
+    return {"text": failures[state], "links": [], "engine": "none", "status": state}
 
 
 def _history(entries):
@@ -79,6 +91,9 @@ def _case_context(case):
 
 
 def respond(body, member, store, workflow, *, enabled=True):
+    provider = body.get("provider", "codex")
+    if not isinstance(provider, str) or provider not in PROVIDERS:
+        raise DemoError("请选择 Codex 或 WorkBuddy。")
     message = body.get("message")
     if not isinstance(message, str) or not 0 < len(message.strip()) <= 1000:
         raise DemoError("请输入 1 到 1000 字的消息。")
@@ -106,8 +121,8 @@ def respond(body, member, store, workflow, *, enabled=True):
             raise DemoError("工作项不属于当前项目。", 403)
         if page in ("quote", "tender", "policy") and case["kind"] != page:
             raise DemoError("工作项不属于当前业务页面。")
-    if not enabled:
-        return _failure("disabled")
+    if not enabled and provider == "codex":
+        return _failure("disabled", provider)
 
     previous = body.get("_previous_solution")
     previous_project = previous.get("project") if isinstance(previous, dict) else None
@@ -167,9 +182,9 @@ def respond(body, member, store, workflow, *, enabled=True):
     if page != "policy":
         resources = store.resources()
         facts["planning"] = solution_engine.planning_facts(store, resources, previous)
-    result = codex_runtime.ask_assistant(facts)
+    result = PROVIDERS[provider].ask_assistant(facts)
     if result["status"] != "ok":
-        return _failure(result["status"])
+        return _failure(result["status"], provider)
     routes = dict.fromkeys(route for route in result["routes"] if isinstance(route, str) and route in links)
     if page == "policy":
         citations = [route for route in routes if route.startswith("source:")]
@@ -178,7 +193,7 @@ def respond(body, member, store, workflow, *, enabled=True):
         routes = dict.fromkeys([*citations, *routes])
     response = {
         "text": result["text"], "links": [links[route] for route in list(routes)[:3]],
-        "engine": "codex", "status": "ok",
+        "engine": provider, "status": "ok",
     }
     if page == "policy":
         return response

@@ -212,6 +212,7 @@ flowchart TB
 | Flask、SQLite | 本机页面、命令接口、业务台账、事务和本地队列。独立开发产品规则、权限、审批、审计与材料模板。[SQLite 事务](https://www.sqlite.org/lang_transaction.html) |
 | LangGraph（MIT） | 复用图编排、条件分支、动态中断和恢复。使用文件型 SQLite 检查点，验证进程重启和节点重放。[项目](https://github.com/langchain-ai/langgraph) · [SQLite 适配器](https://github.com/langchain-ai/langgraph/tree/main/libs/checkpoint-sqlite) · [中断说明](https://docs.langchain.com/oss/python/langgraph/interrupts) |
 | Codex CLI | 首页和业务页助手通过 `codex exec` 生成业务建议、配置草稿及政策解释。应用根据本地目录核验配置草稿，按当前身份与项目筛选政策来源，并负责业务规则、审批和回写。[非交互模式](https://developers.openai.com/codex/noninteractive) |
+| WorkBuddy PC 本地助理 | 可在对话中按次选择，经官方 Open API 向已授权、在线的 PC 本地助理发送任务。返回结果使用同一份方案结构、目录校验和政策引用规则。[本地助理 Open API](https://open.workbuddy.cn/docs/openapi) |
 | BISHENG（Apache-2.0） | 可选复用工作流编辑、知识库和桌面入口。当前查阅的图引擎编译处使用 MemorySaver。若接入，须在选定版本单独验证重启、权限过滤和恢复行为。首版由本地应用统一持有审批状态。[项目](https://github.com/dataelement/bisheng) · [图引擎代码](https://github.com/dataelement/bisheng/blob/main/src/backend/bisheng/workflow/graph/graph_engine.py) |
 | Temporal（MIT）、Apache Superset | 前者留给后续跨系统长流程，届时明确唯一的流程调度方。后者可接只读、按权限过滤的报表视图。均不列入首版依赖。[Temporal](https://github.com/temporalio/temporal) · [Superset](https://github.com/apache/superset) |
 

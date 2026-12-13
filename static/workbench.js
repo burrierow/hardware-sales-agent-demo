@@ -26,6 +26,7 @@ const workflows = {
     policy: {title: "政策中心", action: "发起政策发布", detail: "查询适用条款、审阅版本与发布", tone: "mint"},
 };
 const navLabels = {chat: "AI 对话", overview: "工作总览", ...Object.fromEntries(Object.entries(workflows).map(([key, item]) => [key, item.title])), resources: "资料库", inbox: "我的待办"};
+const assistantProviders = {codex: "Codex", workbuddy: "WorkBuddy"};
 const states = {
     running: "计算中", blocked: "待修订", pending: "待审批", approved: "已完成", rejected: "已退回",
     archive_ready: "待归档", archived: "待用印", precheck: "预审完成", cancelled: "已取消", passed: "通过",
@@ -63,7 +64,7 @@ const currentHash = () => {
         chatId: page === "chat" && pathId(id) ? id : null};
 };
 const pathId = value => Boolean(value && /^[A-Za-z0-9_-]+$/.test(value));
-const app = {data: null, inbox: null, route: currentHash(), detail: null, tab: "result", resource: "catalog", filters: {}, selectedTask: null, toastTimer: null};
+const app = {data: null, inbox: null, route: currentHash(), detail: null, tab: "result", resource: "catalog", filters: {}, selectedTask: null, toastTimer: null, assistantProvider: "codex"};
 const chat = {list: [], sessions: new Map(), error: "", creating: false};
 const policy = {project: "", query: "", source: null, revision: 0};
 
@@ -224,7 +225,7 @@ function activateChat(id) {
 function renderAssistant(target, context, drawer, conversation, inline = false) {
     const local = drawer || inline;
     const state = local ? assistantSession(context) : conversation;
-    const label = inline ? "政策问答 · Codex" : drawer ? "AI 助手" : "今天想配置什么？";
+    const label = inline ? "政策问答" : drawer ? "AI 助手" : "今天想配置什么？";
     const headingTag = local ? "h2" : "h1";
     const assistantTitle = inline ? "policy-assistant-title" : "assistant-title";
     const messageId = inline ? "policy-assistant-message" : "assistant-message";
@@ -234,25 +235,37 @@ function renderAssistant(target, context, drawer, conversation, inline = false) 
         <p>${inline ? "查询适用条款并打开引用的正式文件或邮件。" : drawer ? `当前页面　${safe(current)}` : "描述客户需求，生成包含设备、价格和交付周期的配置方案。"} </p></div>${drawer ? button(icon("close"), "close-assistant", "assistant-close", "", 'aria-label="关闭 AI 助手"') : ""}</header>
         <div ${inline ? "" : 'id="assistant-thread"'} class="assistant-thread" role="log" aria-label="对话记录" aria-live="polite"></div>
         <div class="assistant-prompts" ${state.messages.length ? "hidden" : ""}>${assistantPrompts[context.page].map(([title, prompt, glyph]) => button(safe(title), "assistant-prompt", "secondary", glyph, `data-prompt="${safe(prompt)}"`)).join("")}</div>
-        <form id="${inline ? "policy-assistant-form" : "assistant-form"}" class="assistant-form"><label for="${messageId}" class="sr-only">向 Codex 提问</label><div class="assistant-input"><textarea id="${messageId}" rows="2" maxlength="1000" placeholder="输入你的问题…" required>${safe(state.draft)}</textarea><button type="submit" class="button primary" aria-label="发送给 Codex">${icon("arrow")}发送</button></div>
-        <p class="assistant-note">使用本机已登录的 Codex，计入该账户套餐用量。</p></form>
+        <form id="${inline ? "policy-assistant-form" : "assistant-form"}" class="assistant-form"><label for="${messageId}" class="sr-only">向 AI 助手提问</label><div class="assistant-input"><textarea id="${messageId}" rows="2" maxlength="1000" placeholder="输入你的问题…" required>${safe(state.draft)}</textarea><button type="submit" class="button primary">${icon("arrow")}发送</button></div>
+        <div class="assistant-selection"><label>AI 后端 <select name="provider"><option value="codex">Codex</option><option value="workbuddy">WorkBuddy</option></select></label><p class="assistant-note" aria-live="polite"></p></div></form>
     </section>`;
     const form = target.querySelector(".assistant-form");
     const input = form.querySelector("textarea");
     const thread = target.querySelector(".assistant-thread");
+    const providerSelect = form.elements.provider;
+    providerSelect.value = app.assistantProvider;
+    const submitButton = form.querySelector("button");
+    const providerNote = form.querySelector(".assistant-note");
     const update = () => {
-        form.querySelector("button").disabled = state.pending;
+        const providerName = assistantProviders[providerSelect.value];
+        submitButton.disabled = providerSelect.disabled = state.pending;
+        submitButton.setAttribute("aria-label", `发送给 ${providerName}`);
+        providerNote.textContent = providerSelect.value === "codex" ? "使用本机 Codex CLI 的登录额度。"
+            : app.data?.workbuddy?.status === "ready" ? "由已连接的 WorkBuddy PC 本地助理处理。" : "请按 README 配置 WorkBuddy 授权。";
         target.querySelector(".assistant-prompts").hidden = state.messages.length > 0;
-        thread.innerHTML = state.messages.map(({role, content, links, solution}) => {
+        thread.innerHTML = state.messages.map(({role, content, links, solution, engine}) => {
             const actions = assistantLinks(links).filter(item => item.href !== solution?.href);
             if (pathId(solution?.id)) actions.unshift({title: "查看配置方案", href: `#quote/draft/${solution.id}`});
-            return `<article class="assistant-turn ${role === "user" ? "user" : "assistant"}"><h3>${role === "user" ? "你" : "Codex"}</h3><p>${safe(content)}</p>${actions.length ? `<div class="assistant-links">${actions.map(item => link(safe(item.title), item.href, "secondary", "arrow")).join("")}</div>` : ""}</article>`;
+            return `<article class="assistant-turn ${role === "user" ? "user" : "assistant"}"><h3>${role === "user" ? "你" : assistantProviders[engine] || "AI 助手"}</h3><p>${safe(content)}</p>${actions.length ? `<div class="assistant-links">${actions.map(item => link(safe(item.title), item.href, "secondary", "arrow")).join("")}</div>` : ""}</article>`;
         }).join("")
-            + (state.pending ? '<p class="assistant-status" role="status">Codex 正在处理…</p>' : "")
+            + (state.pending ? `<p class="assistant-status" role="status">${assistantProviders[state.pendingProvider] || providerName} 正在处理…</p>` : "")
             + (state.error ? `<div class="assistant-status" role="alert"><p>${safe(state.error)}</p><p>可重新发送，或通过${drawer ? "业务导航" : "侧边导航"}打开业务页面。</p></div>` : "");
         if (thread.textContent) thread.scrollTop = thread.scrollHeight;
     };
     state.update = update;
+    providerSelect.addEventListener("change", () => {
+        app.assistantProvider = providerSelect.value;
+        update();
+    });
     update();
     input.addEventListener("input", () => { state.draft = input.value; });
     input.addEventListener("keydown", event => {
@@ -268,10 +281,12 @@ function renderAssistant(target, context, drawer, conversation, inline = false) 
         event.preventDefault();
         const message = input.value.trim();
         if (!message || state.pending) return;
+        const provider = providerSelect.value;
         const history = state.messages.slice(-6).map(({role, content}) => ({role, content}));
         state.messages.push({role: "user", content: message});
         input.value = state.draft = "";
         state.pending = true;
+        state.pendingProvider = provider;
         state.error = "";
         update();
         try {
@@ -280,11 +295,11 @@ function renderAssistant(target, context, drawer, conversation, inline = false) 
             const id = local ? null : state.id || await createConversation(state);
             if (member !== selectedMember()?.id) return;
             if (!local && app.route === route && route.page === "chat" && !route.chatId) activateChat(id);
-            const response = await request("/api/assistant", {message, history, context, ...(id ? {conversation_id: Number(id)} : {})});
-            if (response?.status !== "ok" || response.engine !== "codex" || typeof response.text !== "string") {
-                throw new Error(response?.text || "目前无法使用 Codex。");
+            const response = await request("/api/assistant", {message, history, context, provider, ...(id ? {conversation_id: Number(id)} : {})});
+            if (response?.status !== "ok" || response.engine !== provider || typeof response.text !== "string") {
+                throw new Error(response?.text || "AI 助手暂时无法回答。");
             }
-            state.messages.push({role: "assistant", content: response.text, links: response.links, solution: response.solution});
+            state.messages.push({role: "assistant", content: response.text, links: response.links, solution: response.solution, engine: response.engine});
             if (!local && member === selectedMember()?.id) {
                 void loadChatHistory();
                 if (app.route === route && currentHash().chatId === String(id) && pathId(response.solution?.id)) {
@@ -293,7 +308,7 @@ function renderAssistant(target, context, drawer, conversation, inline = false) 
             }
         } catch (error) {
             state.messages.pop();
-            state.error = error.message || "目前无法使用 Codex。";
+            state.error = error.message || "AI 助手暂时无法回答。";
             if (!state.draft) state.draft = message;
             const currentInput = state.form?.querySelector("textarea");
             if (currentInput && !currentInput.value) currentInput.value = state.draft;

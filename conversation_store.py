@@ -77,6 +77,7 @@ class ConversationStore:
             messages.append({"role": "user", "content": row["question"]})
             messages.append({
                 "role": "assistant", "content": answer["text"], "links": answer["links"],
+                "engine": answer.get("engine", "codex"),
                 **({"solution": answer["solution"]} if answer.get("solution") else {}),
             })
         return messages
@@ -108,7 +109,7 @@ class ConversationStore:
             return row["revision"], self._messages(reversed(recent)), verified
 
     def complete(self, member, question, result, chat_id=None, revision=None):
-        if result["status"] != "ok" or result["engine"] != "codex":
+        if result["status"] != "ok" or result["engine"] not in ("codex", "workbuddy"):
             return result
         reply = dict(result)
         with self.store.connect() as db:
