@@ -1,0 +1,10 @@
+.demo-data/
+.venv/
+__pycache__/
+*.pyc
+*.db
+*.db-*
+*.sqlite*
+*.log
+.env
+.env.*

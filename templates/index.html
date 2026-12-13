@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>硬件销售工作台</title>
+    <link rel="stylesheet" href="/static/workbench.css">
+    <script src="/static/workbench.js" defer></script>
+</head>
+<body>
+    <a class="skip-link" href="#main">跳到工作区</a>
+    <div class="shell">
+        <aside id="sidebar" class="sidebar" aria-label="主导航"></aside>
+        <div class="workspace">
+            <header id="topbar" class="topbar"></header>
+            <main id="main" class="main" tabindex="-1" aria-busy="true">
+                <p class="initial-status" role="status">正在载入工作台…</p>
+            </main>
+        </div>
+    </div>
+    <dialog id="editor" aria-labelledby="editor-title"></dialog>
+    <dialog id="task-dialog" aria-labelledby="task-dialog-title"></dialog>
+    <dialog id="assistant-panel" aria-labelledby="assistant-title"></dialog>
+    <dialog id="policy-auth" aria-labelledby="policy-auth-title"></dialog>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <noscript>请启用 JavaScript 后打开工作台。</noscript>
+</body>
+</html>
