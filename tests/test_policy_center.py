@@ -44,6 +44,38 @@ class PolicyCenterTests(unittest.TestCase):
             "task_id": case["tasks"][0]["id"], "action": "approve", "note": "发布验收",
         })
 
+    def test_seed_library_is_searchable_beyond_first_thirty_and_respects_scope(self):
+        all_sources = self.sources()
+        by_id = {item["id"]: item for item in all_sources}
+        self.assertGreaterEqual(len(by_id), 50)
+        self.assertEqual(len(by_id), len(all_sources))
+        self.assertEqual({"document", "email"}, {item["kind"] for item in all_sources})
+        self.assertIn("service-handover", by_id)
+        for source_id in by_id:
+            result = self.document(source_id)
+            self.assertEqual(200, result.status_code, source_id)
+            self.assertTrue(result.get_json()["source"]["sections"][0]["text"])
+        self.assertIn("direct-rdma", {item["id"] for item in self.sources(text="背靠背")})
+        self.assertIn("east-interop-test", by_id)
+        self.assertNotIn("north-dock-window", by_id)
+        self.assertEqual(404, self.document("north-dock-window").status_code)
+        self.assertEqual(200, self.switch("sales", "u5").status_code)
+        self.assertIn("north-dock-window", {item["id"] for item in self.sources("north")})
+        self.assertEqual(404, self.document("east-interop-test").status_code)
+
+    @patch("app.codex_runtime.ask_assistant")
+    def test_policy_question_retrieves_new_library_document(self, provider):
+        def answer(facts):
+            self.assertIn("source:serial-trace", facts["routes"])
+            return {"status": "ok", "text": "装箱时采集序列号。", "routes": ["source:serial-trace"]}
+
+        provider.side_effect = answer
+        result = self.client.post("/api/assistant", json={
+            "message": "装箱时怎样记录 SN 和序列号？", "context": {"page": "policy", "project": "east"},
+        })
+        self.assertEqual(200, result.status_code)
+        self.assertEqual("#policy/source/serial-trace", result.get_json()["links"][0]["href"])
+
     def test_authorized_release_and_project_source_access(self):
         self.assertEqual(403, self.create_publication().status_code)
         self.assertEqual(403, self.switch("policy_director", "a4").status_code)

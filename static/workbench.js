@@ -404,10 +404,11 @@ async function loadPolicyResults() {
         const params = new URLSearchParams({project: policyProject(), q: policy.query});
         const {sources} = await request(`/api/policy/sources?${params}`);
         if (!results.isConnected || policy.revision !== revision) return;
-        results.innerHTML = sources.filter(source => pathId(source.id)).map(source => `<article class="policy-source-row">
+        const visible = sources.filter(source => pathId(source.id));
+        results.innerHTML = visible.length ? `<p class="muted policy-count">共 ${visible.length} 条政策</p>${visible.map(source => `<article class="policy-source-row">
             <h3><a class="strong-link" href="#policy/source/${source.id}">${safe(source.title)}</a></h3>
-            <p class="muted">${sourceMeta(source)}</p>${source.snippet ? `<p>${safe(source.snippet)}</p>` : ""}</article>`).join("")
-            || '<p class="muted">未找到适用的政策资料。</p>';
+            <p class="muted">${sourceMeta(source)}</p>${source.snippet ? `<p>${safe(source.snippet)}</p>` : ""}</article>`).join("")}`
+            : '<p class="muted">未找到适用的政策资料。</p>';
     } catch (error) {
         if (results.isConnected && policy.revision === revision) results.innerHTML = `<p class="error-text" role="alert">${safe(error.message)}</p>`;
     } finally {

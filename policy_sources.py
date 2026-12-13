@@ -4,6 +4,7 @@ import re
 
 from agents import QUOTE_APPROVAL_RULE, QUOTE_APPROVAL_SOURCE
 from domain import DemoError
+from policy_library import GLOBAL_NOTICES, PROJECT_NOTICES
 from seed import PROJECTS
 
 
@@ -28,6 +29,15 @@ def _record(identifier, title, kind, issuer, date, version, scope, status, secti
         "snippet": sections[0]["text"], "text": "\n\n".join(f"{item['title']}\n{item['text']}" for item in sections),
         "sections": sections, **extra,
     }
+
+
+def _notice(issuer, scope, notice):
+    identifier, title, keywords, body = notice
+    email = title.endswith("通知")
+    sender = {"sender": f"{issuer} <policy@example.test>"} if email else {}
+    return _record(identifier, title, "email" if email else "document", issuer, "2026-12-01",
+                   "1.0", scope, "effective", [{"title": "执行要求", "text": body, "keywords": keywords}],
+                   **sender)
 
 
 def _records(store, member, project, *, current_only=False):
@@ -58,27 +68,40 @@ def _records(store, member, project, *, current_only=False):
     yield _record("pricing-cohort", "新报价行审批规则通知", "email", "商务管理部",
                   "2026-12-03", "2026-12", "*", "effective", [PRICING_SECTION],
                   sender="商务管理部 <commercial@example.test>")
+    for issuer, notices in GLOBAL_NOTICES.items():
+        for notice in notices:
+            yield _notice(issuer, "*", notice)
+    for scope, issuer, *notice in PROJECT_NOTICES:
+        if scope == project and store.can_read(member, scope):
+            yield _notice(issuer, scope, notice)
 
 
 def _relevance(record, question):
     query = question.strip().casefold()
     metadata = " ".join((record["title"], record["issuer"], record["version"])).casefold()
-    if query in metadata or any(term in query for term in ("当前适用", "有效政策", "生效政策", "现行政策")):
-        return 4
+    if query in metadata:
+        return 10
     terms = set(re.findall(r"[a-z0-9][a-z0-9.-]*|[\u4e00-\u9fff]+", query))
     terms.update(word.casefold() for section in record["sections"] for word in section.get("keywords", "").split()
                  if word.casefold() in query)
-    if record["kind"] == "email":
+    if record["id"] == "pricing-cohort":
         aliases = ("报价", "均价", "价格", "折扣", "溢价", "审批", "成交", "sku")
-    else:
+    elif record["id"].startswith("release-"):
         aliases = ("合同",)
+    else:
+        aliases = ()
     terms.update(word for word in aliases if word in query)
     corpus = " ".join((metadata, record["text"], *(s.get("keywords", "") for s in record["sections"]))).casefold()
     if query in ("邮件", "通知", "正式邮件") and record["kind"] == "email":
         return 4
     if query in ("政策", "文件", "发文", "正式发文") and record["kind"] == "document":
         return 4
-    return sum(1 for term in terms if len(term) > 1 and term in corpus)
+    score = sum(1 for term in terms if len(term) > 1 and term in corpus)
+    if not score and record["id"].startswith("release-") and any(
+        term in query for term in ("当前适用", "有效政策", "生效政策", "现行政策")
+    ):
+        return 1
+    return score
 
 
 def search(store, member, project, query="", *, grounded=False):
@@ -95,7 +118,7 @@ def search(store, member, project, query="", *, grounded=False):
     if grounded:
         return [record for _, record in matches[:3]]
     return [{key: value for key, value in record.items() if key not in ("text", "sections")}
-            for _, record in matches[:30]]
+            for _, record in matches]
 
 
 def detail(store, member, project, identifier):
